@@ -42,26 +42,30 @@ li.done .q{background:var(--mute)}
 li a{font-size:14px;color:var(--acc);font-weight:600;text-decoration:none;padding:8px}
 li input{width:22px;height:22px}
 .tools{display:flex;gap:6px;align-items:center}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.lang{display:flex;border:1px solid var(--acc);border-radius:8px;overflow:hidden}
+.lang button{min-height:38px;border-radius:0;background:transparent;color:var(--acc);font-size:14px;padding:0 12px}
+.lang button.on{background:var(--acc);color:#fff}
 </style>
 </head>
 <body>
 <main>
-<h1>路线排序</h1>
-<p class="sub">输入所有地址，自动排出最省时间的拜访顺序。免费，数据只存在你的手机上。</p>
+<div class="top"><h1 data-t="title"></h1><div class="lang"><button type="button" data-l="zh">中文</button><button type="button" data-l="it">Italiano</button></div></div>
+<p class="sub" data-t="intro"></p>
 
 <div class="card">
-  <label for="start">仓库 / 出发地址</label>
-  <input type="text" id="start" placeholder="例如：Via Pistoiese 100, Prato">
-  <label for="list">要去的地址（每行一个，数量写在 | 后面）</label>
+  <label for="start" data-t="startL"></label>
+  <input type="text" id="start" data-p="startP">
+  <label for="list" data-t="listL"></label>
   <textarea id="list" placeholder="Piazza del Duomo, Prato | 3&#10;Via Roma 12, Firenze | 1&#10;Via Pistoiese 100, Prato | 5"></textarea>
-  <div class="hint">不写数量也可以。从 Excel 复制"地址、数量"两列直接粘贴也能识别。同一个地址出现多次，数量会自动相加。</div>
+  <div class="hint" data-t="hint"></div>
   <div class="row">
-    <label class="chk"><input type="checkbox" id="loop"> 送完回到仓库</label>
-    <label class="chk"><input type="checkbox" id="italy" checked> 只在意大利查找</label>
+    <label class="chk"><input type="checkbox" id="loop"> <span data-t="loopL"></span></label>
+    <label class="chk"><input type="checkbox" id="italy" checked> <span data-t="italyL"></span></label>
   </div>
   <div class="row">
-    <button id="go">开始排序</button>
-    <button class="ghost" id="clear">清空</button>
+    <button id="go" data-t="go"></button>
+    <button class="ghost" id="clear" data-t="clear"></button>
   </div>
   <div class="bar"><i id="prog"></i></div>
   <div id="status"></div>
@@ -82,16 +86,56 @@ li input{width:22px;height:22px}
 <script>
 {
 const $=id=>document.getElementById(id);
+const T={
+zh:{title:'路线排序',intro:'输入所有地址，自动排出最省时间的送货顺序。免费，数据只存在你的手机上。',
+ startL:'仓库 / 出发地址',startP:'例如：Via Pistoiese 100, Prato',listL:'要去的地址（每行一个，数量写在 | 后面）',
+ hint:'不写数量也可以。从 Excel 复制"地址、数量"两列直接粘贴也能识别。同一个地址出现多次，数量会自动相加。',
+ loopL:'送完回到仓库',italyL:'只在意大利查找',go:'开始排序',clear:'清空',clear2:'再点一次确认清空',
+ need:'请填写仓库地址和至少一个送货地址。',finding:(i,n)=>'正在查找地址 '+i+'/'+n+'（新地址每个约 1 秒，查过的会记住）',
+ net:e=>'网络问题：'+e+'。\n这个网页必须通过网址打开（例如 thinkersole.github.io/route），直接打开文件会被拦截。请检查网络后再试。',
+ noconn:'连不上地图服务',srv:c=>'服务器返回 '+c,
+ bad:'找不到这些地址，请改写得更完整（街道 门牌号, 城市）后重新排序：',badStart:'（仓库地址）',
+ calc:'正在计算最佳顺序…',done:'排好了。按下面的顺序走，每到一站勾选完成。',
+ stops:n=>n+' 个地址',km:k=>'约 '+k+' 公里',drive:t=>'开车约 '+t,min:'分钟',hr:'小时',mn:'分',
+ qty:(a,b)=>'共 '+a+' 件，还剩 '+b+' 件',pcs:n=>n+' 件',real:'按实际道路计算。',est:'道路服务暂时不可用，按直线距离估算，顺序仍然可用。',
+ prog:(a,b)=>'已完成 '+a+'/'+b+'。',seg:(k,a,b)=>'谷歌导航 第'+k+'段（'+a+'→'+b+'）',S:'起',E:'终',startW:'起点',
+ approx:'（只定位到街道）',leg:k=>'上一站过来 '+k+' 公里',nav:'导航',back:'回到仓库：',doneA:'已完成'},
+it:{title:'Ordina percorso',intro:'Inserisci gli indirizzi: l\'ordine di consegna più veloce viene calcolato in automatico. Gratis, i dati restano solo sul tuo telefono.',
+ startL:'Magazzino / partenza',startP:'Es.: Via Pistoiese 100, Prato',listL:'Indirizzi di consegna (uno per riga, quantità dopo | )',
+ hint:'La quantità è facoltativa. Puoi incollare due colonne "indirizzo, quantità" da Excel. Se un indirizzo compare più volte, le quantità si sommano.',
+ loopL:'Ritorno al magazzino',italyL:'Cerca solo in Italia',go:'Calcola percorso',clear:'Svuota',clear2:'Tocca di nuovo per svuotare',
+ need:'Inserisci il magazzino e almeno un indirizzo di consegna.',finding:(i,n)=>'Ricerca indirizzo '+i+'/'+n+' (circa 1 secondo per indirizzo nuovo; quelli già cercati vengono ricordati)',
+ net:e=>'Problema di rete: '+e+'.\nLa pagina va aperta dal suo indirizzo web (es. thinkersole.github.io/route): aprendo il file direttamente viene bloccata. Controlla la connessione e riprova.',
+ noconn:'servizio mappe non raggiungibile',srv:c=>'il server ha risposto '+c,
+ bad:'Indirizzi non trovati. Scrivili in modo più completo (via numero, città) e ricalcola:',badStart:' (magazzino)',
+ calc:'Calcolo dell\'ordine migliore…',done:'Fatto. Segui l\'ordine qui sotto e spunta ogni consegna completata.',
+ stops:n=>n+' indirizzi',km:k=>'circa '+k+' km',drive:t=>'circa '+t+' in auto',min:'min',hr:'h',mn:'min',
+ qty:(a,b)=>'totale '+a+' pz, mancano '+b+' pz',pcs:n=>n+' pz',real:'Calcolato sulle strade reali.',est:'Servizio stradale non disponibile: stima in linea d\'aria, l\'ordine resta valido.',
+ prog:(a,b)=>'Completati '+a+'/'+b+'.',seg:(k,a,b)=>'Google Maps tratto '+k+' ('+a+'→'+b+')',S:'P',E:'A',startW:'partenza',
+ approx:' (solo la via)',leg:k=>'dalla tappa precedente '+k+' km',nav:'Naviga',back:'Ritorno al magazzino: ',doneA:'Completato'}};
 const KEY='rp_state_v1',GKEY='rp_geo_v1';
 let geo={};try{geo=JSON.parse(localStorage.getItem(GKEY)||'{}')}catch(e){}
-let st={start:'',list:'',loop:true,italy:true,route:null,done:{}};
+let st={start:'',list:'',loop:true,italy:true,route:null,done:{},lang:null};
 try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+if(!st.lang)st.lang=/^zh/i.test(navigator.language||'')?'zh':((navigator.language||'').toLowerCase().startsWith('it')?'it':'zh');
+let L_=T[st.lang];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st));localStorage.setItem(GKEY,JSON.stringify(geo))}catch(e){}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let map=null,layer=null;
 
+function applyLang(){
+  L_=T[st.lang];document.documentElement.lang=st.lang;document.title=L_.title;
+  document.querySelectorAll('[data-t]').forEach(e=>{e.textContent=L_[e.dataset.t]});
+  document.querySelectorAll('[data-p]').forEach(e=>{e.placeholder=L_[e.dataset.p]});
+  document.querySelectorAll('.lang button').forEach(b=>b.classList.toggle('on',b.dataset.l===st.lang));
+  delete $('clear').dataset.sure;
+}
+document.querySelector('.lang').addEventListener('click',e=>{const l=e.target.dataset.l;if(!l||l===st.lang)return;
+  st.lang=l;save();applyLang();$('status').textContent='';$('bad').textContent='';render()});
+
 $('start').value=st.start;$('list').value=st.list;$('loop').checked=st.loop;$('italy').checked=st.italy;
+applyLang();
 
 async function geocode(q){
   const k=(st.italy?'it|':'')+q.toLowerCase().trim();
@@ -99,11 +143,10 @@ async function geocode(q){
   const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1'+(st.italy?'&countrycodes=it':'')+'&q='+encodeURIComponent(q);
   let j=[];
   try{const r=await fetch(url,{headers:{'Accept-Language':'it,zh'}});
-    if(!r.ok){await sleep(1100);return{err:'服务器返回 '+r.status}}
-    j=await r.json()}catch(e){return{err:'连不上地图服务'}}
+    if(!r.ok){await sleep(1100);return{err:L_.srv(r.status)}}
+    j=await r.json()}catch(e){return{err:L_.noconn}}
   await sleep(1100); // 免费服务要求每秒最多 1 次
   if(!j.length){
-    // 带门牌号找不到时，去掉门牌号按街道再找一次
     const s=q.replace(/\s*\d+[a-zA-Z]?(\/\d+)?\s*(?=,|$)/,'');
     if(s!==q&&s.trim())return geocode(s).then(g=>g&&!g.err?(geo[k]={...g,approx:1}):g);
     return null}
@@ -129,10 +172,10 @@ function solve(m,loop){
     for(let j=1;j<n;j++)if(!used[j]&&(b<0||m[l][j]<m[l][b]))b=j;t.push(b);used[b]=true}
   let best=cost(t,m,loop),imp=true,g=0;
   while(imp&&g++<40){imp=false;
-    for(let i=1;i<n-1;i++)for(let j=i+1;j<n;j++){ // 2-opt
+    for(let i=1;i<n-1;i++)for(let j=i+1;j<n;j++){
       const c=t.slice(0,i).concat(t.slice(i,j+1).reverse(),t.slice(j+1)),v=cost(c,m,loop);
       if(v<best-1e-6){t=c;best=v;imp=true}}
-    for(let i=1;i<n;i++)for(let j=1;j<n;j++){if(i===j)continue; // 单点搬移
+    for(let i=1;i<n;i++)for(let j=1;j<n;j++){if(i===j)continue;
       const c=t.slice(),x=c.splice(i,1)[0];c.splice(j,0,x);const v=cost(c,m,loop);
       if(v<best-1e-6){t=c;best=v;imp=true}}
   }
@@ -140,26 +183,26 @@ function solve(m,loop){
 }
 const gLink=p=>'https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lon+'&travelmode=driving';
 const gPath=ps=>'https://www.google.com/maps/dir/'+ps.map(p=>p.lat+','+p.lon).join('/');
-const fmtT=s=>s<3600?Math.round(s/60)+' 分钟':Math.floor(s/3600)+' 小时 '+Math.round(s%3600/60)+' 分';
+const fmtT=s=>s<3600?Math.round(s/60)+' '+L_.min:Math.floor(s/3600)+' '+L_.hr+' '+Math.round(s%3600/60)+' '+L_.mn;
+const red=' style="background:#b3261e"';
 
 function render(){
   const R=st.route;if(!R){$('out').style.display='none';return}
   $('out').style.display='';
   const stops=R.pts.slice(1),doneN=stops.filter(p=>st.done[p.q]).length;
-  $('sum').textContent=stops.length+' 个地址 · 约 '+(R.km).toFixed(0)+' 公里'+(R.real?' · 开车约 '+fmtT(R.sec):'');
   const tot=stops.reduce((s,p)=>s+(p.n||0),0),left=stops.reduce((s,p)=>s+(st.done[p.q]?0:(p.n||0)),0);
-  if(tot)$('sum').textContent+=' · 共 '+tot+' 件，还剩 '+left+' 件';
-  $('note').textContent=(R.real?'按实际道路计算。':'道路服务暂时不可用，按直线距离估算，顺序仍然可用。')+' 已完成 '+doneN+'/'+stops.length+'。';
+  $('sum').textContent=[L_.stops(stops.length),L_.km(R.km.toFixed(0)),R.real?L_.drive(fmtT(R.sec)):'',tot?L_.qty(tot,left):''].filter(Boolean).join(' · ');
+  $('note').textContent=(R.real?L_.real:L_.est)+' '+L_.prog(doneN,stops.length);
   const all=R.loop?R.pts.concat([R.pts[0]]):R.pts,segs=[];
   for(let i=0;i<all.length-1;i+=9)segs.push({a:i,ps:all.slice(i,i+10)});
-  $('segs').innerHTML=segs.map((s,k)=>'<a class="btn" href="'+esc(gPath(s.ps))+'" target="_blank" rel="noopener">谷歌导航 第'+(k+1)+'段（'+(s.a||'起点')+'→'+(s.a+s.ps.length-1)+'）</a>').join('');
+  $('segs').innerHTML=segs.map((s,k)=>'<a class="btn" href="'+esc(gPath(s.ps))+'" target="_blank" rel="noopener">'+esc(L_.seg(k+1,s.a||L_.startW,s.a+s.ps.length-1))+'</a>').join('');
   $('ol').innerHTML=R.pts.map((p,i)=>{
     const dn=i&&st.done[p.q];
-    return '<li class="'+(dn?'done':'')+'"><span class="n"'+(i?'':' style="background:#b3261e"')+'>'+(i||'起')+'</span><span><span class="a">'+esc(p.q)+'</span>'+(p.n!=null?'<span class="q">'+esc(p.n)+' 件</span>':'')+(p.approx?' <span class="d">（只定位到街道）</span>':'')+
-      (p.leg?'<br><span class="d">上一站过来 '+(p.leg/1000).toFixed(1)+' 公里</span>':'')+'</span>'+
-      (i?'<span class="tools"><a href="'+esc(gLink(p))+'" target="_blank" rel="noopener">导航</a><input type="checkbox" data-q="'+esc(p.q)+'"'+(dn?' checked':'')+' aria-label="已完成"></span>':'<span></span>')+'</li>'}).join('')+
-    (R.loop?'<li><span class="n" style="background:#b3261e">终</span><span><span class="a">回到仓库：'+esc(R.pts[0].q)+'</span>'+
-      (R.back?'<br><span class="d">上一站过来 '+(R.back/1000).toFixed(1)+' 公里</span>':'')+'</span><span class="tools"><a href="'+esc(gLink(R.pts[0]))+'" target="_blank" rel="noopener">导航</a></span></li>':'');
+    return '<li class="'+(dn?'done':'')+'"><span class="n"'+(i?'':red)+'>'+(i||L_.S)+'</span><span><span class="a">'+esc(p.q)+'</span>'+(p.n!=null?'<span class="q">'+esc(L_.pcs(p.n))+'</span>':'')+(p.approx?' <span class="d">'+L_.approx+'</span>':'')+
+      (p.leg?'<br><span class="d">'+L_.leg((p.leg/1000).toFixed(1))+'</span>':'')+'</span>'+
+      (i?'<span class="tools"><a href="'+esc(gLink(p))+'" target="_blank" rel="noopener">'+L_.nav+'</a><input type="checkbox" data-q="'+esc(p.q)+'"'+(dn?' checked':'')+' aria-label="'+L_.doneA+'"></span>':'<span></span>')+'</li>'}).join('')+
+    (R.loop?'<li><span class="n"'+red+'>'+L_.E+'</span><span><span class="a">'+L_.back+esc(R.pts[0].q)+'</span>'+
+      (R.back?'<br><span class="d">'+L_.leg((R.back/1000).toFixed(1))+'</span>':'')+'</span><span class="tools"><a href="'+esc(gLink(R.pts[0]))+'" target="_blank" rel="noopener">'+L_.nav+'</a></span></li>':'');
   drawMap(R);
 }
 function drawMap(R){
@@ -169,14 +212,14 @@ function drawMap(R){
   const ll=R.pts.map(p=>[p.lat,p.lon]);
   L.polyline(R.loop?ll.concat([ll[0]]):ll,{color:'#0b6e4f',weight:3,opacity:.7}).addTo(layer);
   R.pts.forEach((p,i)=>L.circleMarker([p.lat,p.lon],{radius:i?7:10,color:'#fff',weight:2,fillColor:i?(st.done[p.q]?'#888':'#0b6e4f'):'#b3261e',fillOpacity:1})
-    .bindTooltip(String(i||'起'),{permanent:R.pts.length<=40,direction:'top'}).addTo(layer));
+    .bindTooltip(String(i||L_.S),{permanent:R.pts.length<=40,direction:'top'}).addTo(layer));
   map.fitBounds(ll,{padding:[24,24]});
 }
 
 $('ol').addEventListener('change',e=>{const q=e.target.dataset.q;if(q==null)return;
   if(e.target.checked)st.done[q]=1;else delete st.done[q];save();render()});
-$('clear').addEventListener('click',()=>{if(!$('clear').dataset.sure){$('clear').dataset.sure=1;$('clear').textContent='再点一次确认清空';return}
-  delete $('clear').dataset.sure;$('clear').textContent='清空';
+$('clear').addEventListener('click',()=>{if(!$('clear').dataset.sure){$('clear').dataset.sure=1;$('clear').textContent=L_.clear2;return}
+  delete $('clear').dataset.sure;$('clear').textContent=L_.clear;
   st.list='';st.route=null;st.done={};$('list').value='';$('status').textContent='';$('bad').textContent='';save();render();$('map').style.display='none'});
 
 $('go').addEventListener('click',async()=>{
@@ -190,29 +233,29 @@ $('go').addEventListener('click',async()=>{
     if(n!=null)qty[line]=(qty[line]||0)+n;
   }
   const qs=Object.keys(qty);
-  if(!st.start||!qs.length){$('status').textContent='请填写出发地址和至少一个目的地。';return}
+  if(!st.start||!qs.length){$('status').textContent=L_.need;return}
   $('go').disabled=true;$('bad').textContent='';
-  const all=[st.start,...qs],pts=[],bad=[];
+  const all=[st.start,...qs],pts=[],bad=[];let startBad=false;
+  const stopUI=()=>{$('go').disabled=false;$('status').textContent='';$('prog').style.width='0'};
   for(let i=0;i<all.length;i++){
-    $('status').textContent='正在查找地址 '+(i+1)+'/'+all.length+'（新地址每个约 1 秒，查过的会记住）';
+    $('status').textContent=L_.finding(i+1,all.length);
     $('prog').style.width=(i/all.length*80)+'%';
     const g=await geocode(all[i]);
-    if(g&&g.err){
-      $('bad').textContent='网络问题：'+g.err+'。\n这个网页必须通过网址打开（例如 你的用户名.github.io/route），在 Claude 里预览或直接打开文件都会被拦截，无法查地址。请检查网络后再试。';
-      $('go').disabled=false;$('status').textContent='';$('prog').style.width='0';return}
-    if(g)pts.push({q:all[i],lat:g.lat,lon:g.lon,approx:g.approx,n:i?qty[all[i]]:null});else if(i===0){bad.push(all[i]+'（出发地址）');break}else bad.push(all[i]);
+    if(g&&g.err){$('bad').textContent=L_.net(g.err);stopUI();return}
+    if(g)pts.push({q:all[i],lat:g.lat,lon:g.lon,approx:g.approx,n:i?qty[all[i]]:null});
+    else if(i===0){bad.push(all[i]+L_.badStart);startBad=true;break}else bad.push(all[i]);
     save();
   }
-  if(bad.length)$('bad').textContent='找不到这些地址，请改写得更完整（街道 门牌号, 城市）后重新排序：\n'+bad.join('\n');
-  if(bad.some(b=>b.endsWith('（出发地址）'))||pts.length<2){$('go').disabled=false;$('status').textContent='';$('prog').style.width='0';return}
-  $('status').textContent='正在计算最佳顺序…';$('prog').style.width='90%';
+  if(bad.length)$('bad').textContent=L_.bad+'\n'+bad.join('\n');
+  if(startBad||pts.length<2){stopUI();return}
+  $('status').textContent=L_.calc;$('prog').style.width='90%';
   const M=await matrix(pts);await sleep(30);
   const t=solve(M.m,st.loop);
   const R={pts:t.map(i=>pts[i]),loop:st.loop,real:M.real};
   let km=0,sec=0;R.pts.forEach((p,k)=>{if(k){const a=t[k-1],b=t[k];p.leg=M.d[a][b];km+=M.d[a][b]/1000;sec+=M.m[a][b]}});
   if(st.loop){R.back=M.d[t[t.length-1]][0];km+=R.back/1000;sec+=M.m[t[t.length-1]][0]}
   R.km=km;R.sec=M.real?sec:0;st.route=R;save();
-  $('prog').style.width='100%';$('status').textContent='排好了。按下面的顺序走，每到一站勾选完成。';
+  $('prog').style.width='100%';$('status').textContent=L_.done;
   $('go').disabled=false;render();
 });
 render();
