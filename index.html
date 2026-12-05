@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>路线排序</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1d2321;--mute:#66706b;--acc:#0b6e4f;--warn:#b3261e;--line:#dde2dc}
+@media(prefers-color-scheme:dark){:root{--bg:#121614;--card:#1b201e;--ink:#e8ece9;--mute:#9aa49f;--acc:#4cc38a;--warn:#ff8a80;--line:#2c3330}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:26px;margin:4px 0 2px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+label{display:block;font-weight:600;margin:8px 0 4px}
+input[type=text],textarea{width:100%;font:16px/1.4 inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:180px;resize:vertical}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.chk{display:flex;gap:6px;align-items:center;font-weight:400;margin:0}
+.chk input{width:20px;height:20px}
+button,.btn{min-height:44px;padding:0 16px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:600 16px inherit;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+button:disabled{opacity:.5}
+#status{font-size:14px;color:var(--mute);margin-top:8px;white-space:pre-line}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+#bad{color:var(--warn);font-size:14px;white-space:pre-line}
+#map{height:320px;border-radius:12px;margin-bottom:14px;display:none}
+.sum{font-size:18px;font-weight:700}
+.segs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.segs a{min-height:40px;font-size:14px}
+ol{list-style:none;padding:0;margin:0}
+li{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+li .n{width:32px;height:32px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+li.done .n{background:var(--mute)}li.done .a{text-decoration:line-through;color:var(--mute)}
+li .d{font-size:13px;color:var(--mute)}
+li a{font-size:14px;color:var(--acc);font-weight:600;text-decoration:none;padding:8px}
+li input{width:22px;height:22px}
+.tools{display:flex;gap:6px;align-items:center}
+</style>
+</head>
+<body>
+<main>
+<h1>路线排序</h1>
+<p class="sub">输入所有地址，自动排出最省时间的拜访顺序。免费，数据只存在你的手机上。</p>
+
+<div class="card">
+  <label for="start">出发地址</label>
+  <input type="text" id="start" placeholder="例如：Via Pistoiese 100, Prato">
+  <label for="list">要去的地址（每行一个）</label>
+  <textarea id="list" placeholder="Piazza del Duomo, Prato&#10;Via Roma 12, Firenze&#10;..."></textarea>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="loop"> 最后回到出发点</label>
+    <label class="chk"><input type="checkbox" id="italy" checked> 只在意大利查找</label>
+  </div>
+  <div class="row">
+    <button id="go">开始排序</button>
+    <button class="ghost" id="clear">清空</button>
+  </div>
+  <div class="bar"><i id="prog"></i></div>
+  <div id="status"></div>
+  <div id="bad"></div>
+</div>
+
+<div id="map"></div>
+
+<div class="card" id="out" style="display:none">
+  <div class="sum" id="sum"></div>
+  <div class="sub" id="note"></div>
+  <div class="segs" id="segs"></div>
+  <ol id="ol"></ol>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='rp_state_v1',GKEY='rp_geo_v1';
+let geo={};try{geo=JSON.parse(localStorage.getItem(GKEY)||'{}')}catch(e){}
+let st={start:'',list:'',loop:false,italy:true,route:null,done:{}};
+try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st));localStorage.setItem(GKEY,JSON.stringify(geo))}catch(e){}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let map=null,layer=null;
+
+$('start').value=st.start;$('list').value=st.list;$('loop').checked=st.loop;$('italy').checked=st.italy;
+
+async function geocode(q){
+  const k=(st.italy?'it|':'')+q.toLowerCase().trim();
+  if(geo[k])return geo[k];
+  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1'+(st.italy?'&countrycodes=it':'')+'&q='+encodeURIComponent(q);
+  let j=[];
+  try{const r=await fetch(url,{headers:{'Accept-Language':'it,zh'}});
+    if(!r.ok){await sleep(1100);return{err:'服务器返回 '+r.status}}
+    j=await r.json()}catch(e){return{err:'连不上地图服务'}}
+  await sleep(1100); // 免费服务要求每秒最多 1 次
+  if(!j.length){
+    // 带门牌号找不到时，去掉门牌号按街道再找一次
+    const s=q.replace(/\s*\d+[a-zA-Z]?(\/\d+)?\s*(?=,|$)/,'');
+    if(s!==q&&s.trim())return geocode(s).then(g=>g&&!g.err?(geo[k]={...g,approx:1}):g);
+    return null}
+  return geo[k]={lat:+j[0].lat,lon:+j[0].lon};
+}
+function hav(a,b){const t=Math.PI/180,dl=(b.lat-a.lat)*t,dn=(b.lon-a.lon)*t;
+  const x=Math.sin(dl/2)**2+Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dn/2)**2;
+  return 2*6371*Math.asin(Math.sqrt(x))*1.3}
+async function matrix(p){
+  try{
+    const c=p.map(x=>x.lon.toFixed(5)+','+x.lat.toFixed(5)).join(';');
+    const r=await fetch('https://router.project-osrm.org/table/v1/driving/'+c+'?annotations=duration,distance');
+    const j=await r.json();
+    if(j.code==='Ok'&&j.durations.every(row=>row.every(v=>v!=null)))return{m:j.durations,d:j.distances,real:true};
+  }catch(e){}
+  const d=p.map(a=>p.map(b=>hav(a,b)*1000));
+  return{m:d,d,real:false};
+}
+function cost(t,m,loop){let s=0;for(let i=0;i<t.length-1;i++)s+=m[t[i]][t[i+1]];if(loop)s+=m[t[t.length-1]][t[0]];return s}
+function solve(m,loop){
+  const n=m.length,used=Array(n).fill(false);let t=[0];used[0]=true;
+  for(let k=1;k<n;k++){const l=t[t.length-1];let b=-1;
+    for(let j=1;j<n;j++)if(!used[j]&&(b<0||m[l][j]<m[l][b]))b=j;t.push(b);used[b]=true}
+  let best=cost(t,m,loop),imp=true,g=0;
+  while(imp&&g++<40){imp=false;
+    for(let i=1;i<n-1;i++)for(let j=i+1;j<n;j++){ // 2-opt
+      const c=t.slice(0,i).concat(t.slice(i,j+1).reverse(),t.slice(j+1)),v=cost(c,m,loop);
+      if(v<best-1e-6){t=c;best=v;imp=true}}
+    for(let i=1;i<n;i++)for(let j=1;j<n;j++){if(i===j)continue; // 单点搬移
+      const c=t.slice(),x=c.splice(i,1)[0];c.splice(j,0,x);const v=cost(c,m,loop);
+      if(v<best-1e-6){t=c;best=v;imp=true}}
+  }
+  return t;
+}
+const gLink=p=>'https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lon+'&travelmode=driving';
+const gPath=ps=>'https://www.google.com/maps/dir/'+ps.map(p=>p.lat+','+p.lon).join('/');
+const fmtT=s=>s<3600?Math.round(s/60)+' 分钟':Math.floor(s/3600)+' 小时 '+Math.round(s%3600/60)+' 分';
+
+function render(){
+  const R=st.route;if(!R){$('out').style.display='none';return}
+  $('out').style.display='';
+  const stops=R.pts.slice(1),doneN=stops.filter(p=>st.done[p.q]).length;
+  $('sum').textContent=stops.length+' 个地址 · 约 '+(R.km).toFixed(0)+' 公里'+(R.real?' · 开车约 '+fmtT(R.sec):'');
+  $('note').textContent=(R.real?'按实际道路计算。':'道路服务暂时不可用，按直线距离估算，顺序仍然可用。')+' 已完成 '+doneN+'/'+stops.length+'。';
+  const all=R.loop?R.pts.concat([R.pts[0]]):R.pts,segs=[];
+  for(let i=0;i<all.length-1;i+=9)segs.push({a:i,ps:all.slice(i,i+10)});
+  $('segs').innerHTML=segs.map((s,k)=>'<a class="btn" href="'+esc(gPath(s.ps))+'" target="_blank" rel="noopener">谷歌导航 第'+(k+1)+'段（'+(s.a||'起点')+'→'+(s.a+s.ps.length-1)+'）</a>').join('');
+  $('ol').innerHTML=R.pts.map((p,i)=>{
+    const dn=i&&st.done[p.q];
+    return '<li class="'+(dn?'done':'')+'"><span class="n">'+(i||'起')+'</span><span><span class="a">'+esc(p.q)+'</span>'+(p.approx?' <span class="d">（只定位到街道）</span>':'')+
+      (p.leg?'<br><span class="d">上一站过来 '+(p.leg/1000).toFixed(1)+' 公里</span>':'')+'</span>'+
+      (i?'<span class="tools"><a href="'+esc(gLink(p))+'" target="_blank" rel="noopener">导航</a><input type="checkbox" data-q="'+esc(p.q)+'"'+(dn?' checked':'')+' aria-label="已完成"></span>':'<span></span>')+'</li>'}).join('');
+  drawMap(R);
+}
+function drawMap(R){
+  if(!window.L)return;$('map').style.display='block';
+  if(!map){map=L.map('map');L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'}).addTo(map)}
+  if(layer)layer.remove();layer=L.layerGroup().addTo(map);
+  const ll=R.pts.map(p=>[p.lat,p.lon]);
+  L.polyline(R.loop?ll.concat([ll[0]]):ll,{color:'#0b6e4f',weight:3,opacity:.7}).addTo(layer);
+  R.pts.forEach((p,i)=>L.circleMarker([p.lat,p.lon],{radius:i?7:10,color:'#fff',weight:2,fillColor:i?(st.done[p.q]?'#888':'#0b6e4f'):'#b3261e',fillOpacity:1})
+    .bindTooltip(String(i||'起'),{permanent:R.pts.length<=40,direction:'top'}).addTo(layer));
+  map.fitBounds(ll,{padding:[24,24]});
+}
+
+$('ol').addEventListener('change',e=>{const q=e.target.dataset.q;if(q==null)return;
+  if(e.target.checked)st.done[q]=1;else delete st.done[q];save();render()});
+$('clear').addEventListener('click',()=>{if(!$('clear').dataset.sure){$('clear').dataset.sure=1;$('clear').textContent='再点一次确认清空';return}
+  delete $('clear').dataset.sure;$('clear').textContent='清空';
+  st.list='';st.route=null;st.done={};$('list').value='';$('status').textContent='';$('bad').textContent='';save();render();$('map').style.display='none'});
+
+$('go').addEventListener('click',async()=>{
+  st.start=$('start').value.trim();st.list=$('list').value;st.loop=$('loop').checked;st.italy=$('italy').checked;save();
+  const qs=[...new Set(st.list.split('\n').map(s=>s.trim()).filter(Boolean))];
+  if(!st.start||!qs.length){$('status').textContent='请填写出发地址和至少一个目的地。';return}
+  $('go').disabled=true;$('bad').textContent='';
+  const all=[st.start,...qs],pts=[],bad=[];
+  for(let i=0;i<all.length;i++){
+    $('status').textContent='正在查找地址 '+(i+1)+'/'+all.length+'（新地址每个约 1 秒，查过的会记住）';
+    $('prog').style.width=(i/all.length*80)+'%';
+    const g=await geocode(all[i]);
+    if(g&&g.err){
+      $('bad').textContent='网络问题：'+g.err+'。\n这个网页必须通过网址打开（例如 你的用户名.github.io/route），在 Claude 里预览或直接打开文件都会被拦截，无法查地址。请检查网络后再试。';
+      $('go').disabled=false;$('status').textContent='';$('prog').style.width='0';return}
+    if(g)pts.push({q:all[i],lat:g.lat,lon:g.lon,approx:g.approx});else if(i===0){bad.push(all[i]+'（出发地址）');break}else bad.push(all[i]);
+    save();
+  }
+  if(bad.length)$('bad').textContent='找不到这些地址，请改写得更完整（街道 门牌号, 城市）后重新排序：\n'+bad.join('\n');
+  if(bad.some(b=>b.endsWith('（出发地址）'))||pts.length<2){$('go').disabled=false;$('status').textContent='';$('prog').style.width='0';return}
+  $('status').textContent='正在计算最佳顺序…';$('prog').style.width='90%';
+  const M=await matrix(pts);await sleep(30);
+  const t=solve(M.m,st.loop);
+  const R={pts:t.map(i=>pts[i]),loop:st.loop,real:M.real};
+  let km=0,sec=0;R.pts.forEach((p,k)=>{if(k){const a=t[k-1],b=t[k];p.leg=M.d[a][b];km+=M.d[a][b]/1000;sec+=M.m[a][b]}});
+  if(st.loop){km+=M.d[t[t.length-1]][0]/1000;sec+=M.m[t[t.length-1]][0]}
+  R.km=km;R.sec=M.real?sec:0;st.route=R;save();
+  $('prog').style.width='100%';$('status').textContent='排好了。按下面的顺序走，每到一站勾选完成。';
+  $('go').disabled=false;render();
+});
+render();
+}
+</script>
+</body>
+</html>
