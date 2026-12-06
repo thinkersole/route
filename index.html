@@ -37,6 +37,8 @@ li .n{width:32px;height:32px;border-radius:50%;background:var(--acc);color:#fff;
 li.done .n{background:var(--mute)}li.done .a{text-decoration:line-through;color:var(--mute)}
 li .d{font-size:13px;color:var(--mute)}
 .hint{font-size:13px;color:var(--mute);margin-top:4px}
+.ver{text-align:center;font-size:12px;color:var(--mute);margin:20px 0 8px}
+#saved{font-size:12px;color:var(--acc);margin-top:4px;height:14px}
 .q{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--acc);color:#fff;font-size:13px;font-weight:700;white-space:nowrap}
 li.done .q{background:var(--mute)}
 li a{font-size:14px;color:var(--acc);font-weight:600;text-decoration:none;padding:8px}
@@ -70,6 +72,7 @@ li input{width:22px;height:22px}
   <div class="bar"><i id="prog"></i></div>
   <div id="status"></div>
   <div id="bad"></div>
+  <div id="saved"></div>
 </div>
 
 <div id="map"></div>
@@ -80,6 +83,7 @@ li input{width:22px;height:22px}
   <div class="segs" id="segs"></div>
   <ol id="ol"></ol>
 </div>
+<p class="ver">版本 v2 · 自动保存 · 2026-12-06</p>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -137,10 +141,15 @@ document.querySelector('.lang').addEventListener('click',e=>{const l=e.target.da
 $('start').value=st.start;$('list').value=st.list;$('loop').checked=st.loop;$('italy').checked=st.italy;
 applyLang();
 // 边输入边保存，不用等点"开始排序"
-$('start').addEventListener('input',()=>{st.start=$('start').value;save()});
-$('list').addEventListener('input',()=>{st.list=$('list').value;save()});
+let savedTmr;
+function flagSaved(){const e=$('saved');e.textContent=st.lang==='it'?'✓ Salvato':'✓ 已保存';clearTimeout(savedTmr);savedTmr=setTimeout(()=>e.textContent='',1500)}
+$('start').addEventListener('input',()=>{st.start=$('start').value;save();flagSaved()});
+$('list').addEventListener('input',()=>{st.list=$('list').value;save();flagSaved()});
 $('loop').addEventListener('change',()=>{st.loop=$('loop').checked;save()});
 $('italy').addEventListener('change',()=>{st.italy=$('italy').checked;save()});
+// 启动时检测浏览器是否真的能保存（无痕模式会报错）
+try{localStorage.setItem('rp_test','1');localStorage.removeItem('rp_test')}catch(e){
+  $('bad').textContent=st.lang==='it'?'⚠️ Il browser non può salvare i dati (modalità privata?). Disattiva la Navigazione privata in Safari.':'⚠️ 浏览器无法保存数据（可能是无痕模式）。请关闭 Safari 的"无痕浏览"后重开。'}
 
 async function geocode(q){
   const k=(st.italy?'it|':'')+q.toLowerCase().trim();
