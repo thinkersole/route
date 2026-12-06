@@ -136,6 +136,11 @@ document.querySelector('.lang').addEventListener('click',e=>{const l=e.target.da
 
 $('start').value=st.start;$('list').value=st.list;$('loop').checked=st.loop;$('italy').checked=st.italy;
 applyLang();
+// 边输入边保存，不用等点"开始排序"
+$('start').addEventListener('input',()=>{st.start=$('start').value;save()});
+$('list').addEventListener('input',()=>{st.list=$('list').value;save()});
+$('loop').addEventListener('change',()=>{st.loop=$('loop').checked;save()});
+$('italy').addEventListener('change',()=>{st.italy=$('italy').checked;save()});
 
 async function geocode(q){
   const k=(st.italy?'it|':'')+q.toLowerCase().trim();
