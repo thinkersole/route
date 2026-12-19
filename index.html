@@ -74,6 +74,11 @@ li input{width:22px;height:22px}
   <div id="status"></div>
   <div id="bad"></div>
   <div id="saved"></div>
+  <details id="ttbox" style="margin-top:10px"><summary style="cursor:pointer;font-weight:600" data-t="ttS"></summary>
+    <div class="hint" data-t="ttH"></div>
+    <input type="text" id="ttkey" autocomplete="off" autocapitalize="off" spellcheck="false" data-p="ttP">
+    <div class="row"><button class="ghost" type="button" id="tttest" data-t="ttT"></button><span id="ttres" style="font-size:14px"></span></div>
+  </details>
 </div>
 
 <div id="map"></div>
@@ -95,6 +100,7 @@ const T={
 zh:{title:'路线排序',intro:'输入所有地址，自动排出最省时间的送货顺序。免费，数据只存在你的手机上。',
  startL:'仓库 / 出发地址',startP:'例如：Via Pistoiese 100, Prato',listL:'要去的地址（每行一个，数量写在 | 后面）',
  hint:'不写数量也可以。从 Excel 复制"地址、数量"两列直接粘贴也能识别。同一个地址出现多次，数量会自动相加。',
+ ttS:'高级：地址更准确（TomTom，可选）',ttH:'填入你自己的 TomTom API Key 后，会先用 TomTom 查地址，查不到再用免费的 OpenStreetMap。Key 只保存在你这部手机上。留空则只用 OpenStreetMap。',ttP:'TomTom API Key',ttT:'测试 Key',ttOk:'✓ Key 可用',ttBadKey:'Key 无效或没有权限：',ttWarn:'TomTom 暂时不可用（',
  loopL:'送完回到仓库',italyL:'只在意大利查找',go:'开始排序',clear:'清空',clear2:'再点一次确认清空',
  need:'请填写仓库地址和至少一个送货地址。',finding:(i,n)=>'正在查找地址 '+i+'/'+n+'（新地址每个约 1 秒，查过的会记住）',
  net:e=>'网络问题：'+e+'。\n这个网页必须通过网址打开（例如 thinkersole.github.io/route），直接打开文件会被拦截。请检查网络后再试。',
@@ -108,6 +114,7 @@ zh:{title:'路线排序',intro:'输入所有地址，自动排出最省时间的
 it:{title:'Ordina percorso',intro:'Inserisci gli indirizzi: l\'ordine di consegna più veloce viene calcolato in automatico. Gratis, i dati restano solo sul tuo telefono.',
  startL:'Magazzino / partenza',startP:'Es.: Via Pistoiese 100, Prato',listL:'Indirizzi di consegna (uno per riga, quantità dopo | )',
  hint:'La quantità è facoltativa. Puoi incollare due colonne "indirizzo, quantità" da Excel. Se un indirizzo compare più volte, le quantità si sommano.',
+ ttS:'Avanzate: indirizzi più precisi (TomTom, facoltativo)',ttH:'Inserisci la tua chiave API TomTom: gli indirizzi verranno cercati prima con TomTom, poi con OpenStreetMap. La chiave resta solo su questo telefono. Vuoto = solo OpenStreetMap.',ttP:'Chiave API TomTom',ttT:'Prova la chiave',ttOk:'✓ Chiave valida',ttBadKey:'Chiave non valida o senza permessi: ',ttWarn:'TomTom non disponibile (',
  loopL:'Ritorno al magazzino',italyL:'Cerca solo in Italia',go:'Calcola percorso',clear:'Svuota',clear2:'Tocca di nuovo per svuotare',
  need:'Inserisci il magazzino e almeno un indirizzo di consegna.',finding:(i,n)=>'Ricerca indirizzo '+i+'/'+n+' (circa 1 secondo per indirizzo nuovo; quelli già cercati vengono ricordati)',
  net:e=>'Problema di rete: '+e+'.\nLa pagina va aperta dal suo indirizzo web (es. thinkersole.github.io/route): aprendo il file direttamente viene bloccata. Controlla la connessione e riprova.',
@@ -120,7 +127,7 @@ it:{title:'Ordina percorso',intro:'Inserisci gli indirizzi: l\'ordine di consegn
  approx:' (solo la via)',leg:k=>'dalla tappa precedente '+k+' km',nav:'Naviga',back:'Ritorno al magazzino: ',doneA:'Completato'}};
 const KEY='rp_state_v1',GKEY='rp_geo_v1';
 let geo={};try{geo=JSON.parse(localStorage.getItem(GKEY)||'{}')}catch(e){}
-let st={start:'',list:'',loop:true,italy:true,route:null,done:{},lang:null};
+let st={start:'',list:'',loop:true,italy:true,route:null,done:{},lang:null,tt:''};
 try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 if(!st.lang)st.lang=/^zh/i.test(navigator.language||'')?'zh':((navigator.language||'').toLowerCase().startsWith('it')?'it':'zh');
 let L_=T[st.lang];
@@ -147,6 +154,13 @@ function flagSaved(){const e=$('saved');e.textContent=st.lang==='it'?'✓ Salvat
 $('start').addEventListener('input',()=>{st.start=$('start').value;save();flagSaved()});
 $('list').addEventListener('input',()=>{st.list=$('list').value;save();flagSaved()});
 $('loop').addEventListener('change',()=>{st.loop=$('loop').checked;save()});
+$('ttkey').value=st.tt||'';if(st.tt)$('ttbox').open=true;
+$('ttkey').addEventListener('input',()=>{st.tt=$('ttkey').value.trim();save();$('ttres').textContent=''});
+$('tttest').addEventListener('click',async()=>{
+  st.tt=$('ttkey').value.trim();save();const o=$('ttres');o.style.color='';
+  if(!st.tt){o.textContent='';return}
+  o.textContent='…';const g=await tomtom('Piazza del Duomo, Firenze');
+  if(g&&g.err){o.style.color='var(--warn)';o.textContent=L_.ttBadKey+g.err}else{o.textContent=L_.ttOk}});
 $('italy').addEventListener('change',()=>{st.italy=$('italy').checked;save()});
 // 启动时检测浏览器是否真的能保存（无痕模式会报错）
 try{localStorage.setItem('rp_test','1');localStorage.removeItem('rp_test')}catch(e){
@@ -185,12 +199,31 @@ async function nomi(q){
     j=await r.json()}catch(e){return{err:L_.noconn}}
   await sleep(1100); // 免费服务要求每秒最多 1 次
   return j.length?{lat:+j[0].lat,lon:+j[0].lon}:null}
+let ttWarn='';
+async function tomtom(q){
+  const url='https://api.tomtom.com/search/2/geocode/'+encodeURIComponent(q)+'.json?key='+encodeURIComponent(st.tt)+'&limit=1&language=it-IT'+(st.italy?'&countrySet=IT':'');
+  let j;
+  try{const r=await fetch(url);
+    if(!r.ok){let m='';try{m=(await r.json()).detailedError.message||''}catch(e){}return{err:r.status+(m?' '+m:'')}}
+    j=await r.json()}catch(e){return{err:L_.noconn}}
+  const x=(j.results||[])[0];if(!x||!x.position)return null;
+  const t=x.type||'';
+  if(t==='Point Address'||t==='Address Range')return{lat:x.position.lat,lon:x.position.lon};
+  if(t==='Street'||t==='Cross Street')return{lat:x.position.lat,lon:x.position.lon,approx:1};
+  return null}  // 只定位到城市/区域的结果不采用
 async function geocode(q){
   const k=(st.italy?'it|':'')+q.toLowerCase().trim();
   if(geo[k])return geo[k];
-  const c=coordOf(q);if(c)return geo[k]=c;  // 直接粘贴经纬度或谷歌地图链接（含 @纬度,经度）
-  const v=variants(q);
+  const c=coordOf(q);if(c)return geo[k]=c;
+  const v=variants(q);let ttAp=null;
+  if(st.tt&&!ttWarn){
+    for(const x of v.ex.slice(0,3)){const g=await tomtom(x);
+      if(g&&g.err){ttWarn=L_.ttWarn+g.err+'）';break}
+      if(g&&!g.approx)return geo[k]=g;
+      if(g&&g.approx&&!ttAp)ttAp=g;
+      await sleep(250)}}
   for(const x of v.ex){const g=await nomi(x);if(g&&g.err)return g;if(g)return geo[k]=g}
+  if(ttAp)return geo[k]=ttAp;
   for(const x of v.ap){const g=await nomi(x);if(g&&g.err)return g;if(g)return geo[k]={...g,approx:1}}
   return null}
 function hav(a,b){const t=Math.PI/180,dl=(b.lat-a.lat)*t,dn=(b.lon-a.lon)*t;
@@ -275,7 +308,7 @@ $('go').addEventListener('click',async()=>{
   }
   const qs=Object.keys(qty);
   if(!st.start||!qs.length){$('status').textContent=L_.need;return}
-  $('go').disabled=true;$('bad').textContent='';
+  $('go').disabled=true;$('bad').textContent='';ttWarn='';
   const all=[st.start,...qs],pts=[],bad=[];let startBad=false;
   const stopUI=()=>{$('go').disabled=false;$('status').textContent='';$('prog').style.width='0'};
   for(let i=0;i<all.length;i++){
@@ -288,6 +321,7 @@ $('go').addEventListener('click',async()=>{
     save();
   }
   if(bad.length)$('bad').textContent=L_.bad+'\n'+bad.join('\n');
+  if(ttWarn)$('bad').textContent=ttWarn+(bad.length?'\n\n'+$('bad').textContent:'');
   if(startBad||pts.length<2){stopUI();return}
   $('status').textContent=L_.calc;$('prog').style.width='90%';
   const M=await matrix(pts);await sleep(30);
