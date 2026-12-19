@@ -305,7 +305,7 @@ render();
 // 语音输入：浏览器自带的语音识别（需要 Chrome / Safari，首次会请求麦克风权限）
 (function(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
-  let cur=null;
+  let cur=null;const IT=()=>st.lang==='it';
   function tidy(t,lang){
     t=t.trim();
     if(lang==='it-IT'){
@@ -313,25 +313,35 @@ render();
          .replace(/\s*\b(?:quantità|quantita|pezzi|pezzo)\s*(\d+)\s*$/i,' | $1')}
     else{t=t.replace(/\s*[，,]\s*/g,', ').replace(/\s*数量\s*(\d+)\s*$/,' | $1')}
     return t.replace(/\s+,/g,',').trim()}
+  const ERR=e=>({'not-allowed':IT()?'Microfono non consentito: abilitalo nelle impostazioni del browser/sito.':'没有麦克风权限：请在浏览器/网站设置里允许使用麦克风。',
+    'service-not-allowed':IT()?'Riconoscimento vocale non attivo: su iPhone attiva Impostazioni > Generali > Tastiera > Abilita dettatura (e Siri).':'手机没有开启语音识别：iPhone 请到 设置 > 通用 > 键盘 > 启用听写（并开启 Siri）。',
+    'no-speech':IT()?'Non ho sentito nulla. Riprova parlando subito dopo il tocco.':'没有听到声音，请点按钮后马上说话。',
+    'audio-capture':IT()?'Microfono non trovato o occupato.':'找不到麦克风，或麦克风被别的应用占用。',
+    'network':IT()?'Il riconoscimento vocale richiede internet.':'语音识别需要联网。',
+    'language-not-supported':IT()?'Lingua non supportata dal telefono.':'手机不支持这个语言的语音识别。'}[e]||((IT()?'Errore microfono: ':'语音错误：')+e));
   function mk(target,multi){
     const el=$(target),box=document.createElement('div');box.className='mics';
+    const msg=document.createElement('div');msg.style.cssText='flex-basis:100%;font-size:14px;color:var(--mute);min-height:1em';
     [['it-IT','🎤 Italiano'],['zh-CN','🎤 中文']].forEach(([lang,label])=>{
       const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;box.appendChild(b);
       b.addEventListener('click',()=>{
-        if(cur){const was=cur.b===b;cur.r.stop();if(was)return}
-        const r=new SR();r.lang=lang;r.interimResults=true;r.continuous=false;
-        let fin='';cur={r,b};b.classList.add('rec');b.textContent='⏹ '+(st.lang==='it'?'Stop':'停止');
-        const done=()=>{b.classList.remove('rec');b.textContent=label;cur=null;$('status').textContent='';
-          const t=tidy(fin,lang);if(!t)return;
-          if(multi){el.value=(el.value&&!el.value.endsWith('\n')?el.value+'\n':el.value)+t+'\n'}else el.value=t;
-          el.dispatchEvent(new Event('input'))};
-        r.onresult=e=>{let tmp='';fin='';for(const x of e.results){if(x.isFinal)fin+=x[0].transcript;else tmp+=x[0].transcript}
-          $('status').textContent='🎤 '+(fin+tmp)};
-        r.onerror=e=>{$('status').textContent=(e.error==='not-allowed'||e.error==='service-not-allowed')?(st.lang==='it'?'Microfono non consentito: abilitalo nelle impostazioni del browser.':'没有麦克风权限：请在浏览器设置里允许使用麦克风。'):(e.error==='no-speech'?(st.lang==='it'?'Non ho sentito nulla.':'没有听到声音。'):'🎤 '+e.error)};
-        r.onend=done;
-        try{r.start()}catch(x){done()}
+        if(cur){const was=cur.b===b;try{cur.r.stop()}catch(x){}if(was)return}
+        msg.style.color='var(--mute)';msg.textContent=IT()?'Avvio…':'正在启动…';
+        let r;try{r=new SR()}catch(x){msg.style.color='var(--warn)';msg.textContent=IT()?'Riconoscimento vocale non disponibile.':'这个浏览器不能用语音识别。';return}
+        r.lang=lang;r.interimResults=true;r.continuous=false;
+        let fin='',tmp='',err='',got=false;cur={r,b};b.classList.add('rec');b.textContent='⏹ '+(IT()?'Stop':'停止');
+        r.onstart=()=>{msg.textContent='🎤 '+(IT()?'Parla ora…':'请说话…')};
+        r.onresult=e=>{got=true;fin='';tmp='';for(const x of e.results){if(x.isFinal)fin+=x[0].transcript;else tmp+=x[0].transcript}
+          msg.style.color='var(--mute)';msg.textContent='🎤 '+(fin+tmp)};
+        r.onerror=e=>{err=e.error;msg.style.color='var(--warn)';msg.textContent=ERR(e.error)};
+        r.onend=()=>{b.classList.remove('rec');b.textContent=label;cur=null;
+          const t=tidy(fin||tmp,lang);          // 没等到"最终结果"时，也采用最后识别到的文字
+          if(t){if(multi){el.value=(el.value&&!el.value.endsWith('\n')?el.value+'\n':el.value)+t+'\n'}else el.value=t;
+            el.dispatchEvent(new Event('input'));msg.style.color='var(--mute)';msg.textContent='✓ '+t}
+          else if(!err){msg.style.color='var(--warn)';msg.textContent=got?(IT()?'Nessun testo riconosciuto.':'没有识别出文字。'):(IT()?'Non è arrivato nessun testo: controlla permesso microfono e dettatura.':'没有收到任何识别结果：请检查麦克风权限和手机的语音听写是否开启。')}};
+        try{r.start()}catch(x){msg.style.color='var(--warn)';msg.textContent=(IT()?'Impossibile avviare: ':'无法启动：')+x.message;b.classList.remove('rec');b.textContent=label;cur=null}
       })});
-    el.insertAdjacentElement('afterend',box)}
+    box.appendChild(msg);el.insertAdjacentElement('afterend',box)}
   mk('start',false);mk('list',true);
 })();
 }
